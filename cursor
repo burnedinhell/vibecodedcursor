@@ -1,0 +1,206 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Player = Players.LocalPlayer
+local Character = Player.Character or Player.CharacterAdded:Wait()
+local Root = Character:WaitForChild("HumanoidRootPart")
+
+UserInputService.MouseIconEnabled = false
+
+local OUTER_RADIUS = 25
+local MAX_SPEED = 40
+local BPM = 120
+local ROTATION_SPEED = (BPM / 60) * math.pi
+
+local colors = {
+	Color3.fromRGB(0, 0, 0),
+	Color3.fromRGB(45, 45, 45),
+	Color3.fromRGB(120, 120, 120),
+	Color3.fromRGB(210, 210, 210),
+	Color3.fromRGB(255, 255, 255),
+	Color3.fromRGB(120, 120, 120),
+	Color3.fromRGB(45, 45, 45)
+}
+
+local function multiLerp(t)
+	t = t % 1
+
+	local count = #colors
+	local scaled = t * (count - 1)
+	local index = math.floor(scaled) + 1
+	local nextIndex = math.min(index + 1, count)
+	local localT = scaled % 1
+
+	local c1 = colors[index]
+	local c2 = colors[nextIndex]
+
+	return Color3.new(
+		c1.R + (c2.R - c1.R) * localT,
+		c1.G + (c2.G - c1.G) * localT,
+		c1.B + (c2.B - c1.B) * localT
+	)
+end
+
+local NUM_RING_SEGMENTS = 24
+local rings = {}
+
+for i = 1, 2 do
+	local segments = {}
+
+	for j = 1, NUM_RING_SEGMENTS do
+		local seg = Drawing.new("Line")
+		seg.Thickness = 1.5
+		seg.Transparency = 0.9
+		seg.Visible = true
+
+		table.insert(segments, seg)
+	end
+
+	table.insert(rings, segments)
+end
+
+local VelocityCircle = Drawing.new("Circle")
+VelocityCircle.Radius = 0
+VelocityCircle.Filled = true
+VelocityCircle.NumSides = 60
+VelocityCircle.Transparency = 0.4
+VelocityCircle.Visible = true
+
+local LINE_SEGMENTS = 6
+local LINE_LENGTH = 12
+local GAP_FROM_CENTER = 4
+
+local CrossLines = {}
+
+for i = 1, 4 do
+	local segments = {}
+
+	for j = 1, LINE_SEGMENTS do
+		local line = Drawing.new("Line")
+		line.Thickness = 2
+		line.Transparency = 0.95
+		line.Visible = true
+
+		table.insert(segments, line)
+	end
+
+	table.insert(CrossLines, segments)
+end
+
+local rotation = 0
+local currentRadius = 0
+
+RunService.RenderStepped:Connect(function(dt)
+	if not Character or not Character.Parent then
+		Character = Player.Character
+
+		if Character then
+			Root = Character:FindFirstChild("HumanoidRootPart")
+		end
+	end
+
+	local mouse = UserInputService:GetMouseLocation()
+	local chromaTime = tick()
+
+	local speed = 0
+
+	if Root then
+		local vel = Root.AssemblyLinearVelocity
+		speed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+	end
+
+	local percent = math.clamp(speed / MAX_SPEED, 0, 1)
+	local targetRadius = OUTER_RADIUS * percent
+
+	currentRadius += (targetRadius - currentRadius) * 0.15
+
+	VelocityCircle.Position = mouse
+	VelocityCircle.Radius = currentRadius
+	VelocityCircle.Color = multiLerp(chromaTime * 0.15)
+
+	rotation += ROTATION_SPEED * dt
+
+	local cosR = math.cos(rotation)
+	local sinR = math.sin(rotation)
+
+	local dirH = Vector2.new(cosR, sinR)
+	local dirV = Vector2.new(-sinR, cosR)
+
+	local directions = {
+		dirH,
+		-dirH,
+		dirV,
+		-dirV
+	}
+
+	--// Crosshair
+	for i, segments in ipairs(CrossLines) do
+		local dir = directions[i]
+
+		for j, line in ipairs(segments) do
+			local t1 =
+				GAP_FROM_CENTER / LINE_LENGTH
+				+ (j - 1) / LINE_SEGMENTS
+				* (1 - GAP_FROM_CENTER / LINE_LENGTH)
+
+			local t2 =
+				GAP_FROM_CENTER / LINE_LENGTH
+				+ j / LINE_SEGMENTS
+				* (1 - GAP_FROM_CENTER / LINE_LENGTH)
+
+			line.From = mouse - dir * LINE_LENGTH * t1
+			line.To = mouse - dir * LINE_LENGTH * t2
+
+			line.Color = multiLerp(
+				chromaTime * 0.12 + j / LINE_SEGMENTS
+			)
+		end
+	end
+
+	for i, segments in ipairs(rings) do
+		local radius = OUTER_RADIUS + i * 3
+
+		for j, seg in ipairs(segments) do
+			local angle1 =
+				(j - 1) / NUM_RING_SEGMENTS * 2 * math.pi
+				+ chromaTime * 0.5 * i
+
+			local angle2 =
+				j / NUM_RING_SEGMENTS * 2 * math.pi
+				+ chromaTime * 0.5 * i
+
+			seg.From = Vector2.new(
+				mouse.X + math.cos(angle1) * radius,
+				mouse.Y + math.sin(angle1) * radius
+			)
+
+			seg.To = Vector2.new(
+				mouse.X + math.cos(angle2) * radius,
+				mouse.Y + math.sin(angle2) * radius
+			)
+
+			seg.Color = multiLerp(
+				chromaTime * 0.12 + j / NUM_RING_SEGMENTS
+			)
+		end
+	end
+end)
+
+Player.CharacterRemoving:Connect(function()
+	if VelocityCircle then
+		VelocityCircle.Visible = false
+	end
+
+	for _, segments in ipairs(rings) do
+		for _, line in ipairs(segments) do
+			line.Visible = false
+		end
+	end
+
+	for _, segments in ipairs(CrossLines) do
+		for _, line in ipairs(segments) do
+			line.Visible = false
+		end
+	end
+end)
